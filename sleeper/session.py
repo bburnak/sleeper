@@ -90,6 +90,7 @@ class SessionManager:
     def set_display(self, display: DisplayBackend) -> None:
         """Register a display backend to receive state updates."""
         self._display = display
+        display.set_progress_source(self.player.times)
         self._notify_display()
 
     def _notify_display(self) -> None:

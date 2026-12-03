@@ -20,25 +20,33 @@ COLS = 3
 ROWS = 2
 
 # ---------------------------------------------------------------------------
-# Colour palette (dark theme — comfortable for night-time use)
+# Colour palette — "midnight & amber": deep indigo surfaces with warm
+# accents. Warm tones keep blue light down at bedtime.
 # ---------------------------------------------------------------------------
-C_BG = (15, 15, 25)
-C_HEADER_BG = (25, 25, 42)
-C_HEADER_TEXT = (200, 205, 220)
-C_BORDER = (55, 65, 90)
+C_BG = (12, 13, 24)
+C_HEADER_BG = (20, 22, 38)
+C_HEADER_TEXT = (226, 220, 206)
+C_BORDER = (40, 44, 68)
 
-C_BTN_DEFAULT = (38, 50, 72)
-C_BTN_ACTIVE = (55, 105, 160)    # highlighted when relevant state is active
-C_BTN_NOISE = (38, 80, 68)
-C_BTN_STOP = (110, 38, 38)
-C_BTN_VOL = (50, 50, 80)
-C_BTN_PRESSED = (90, 120, 180)   # brief press flash
-C_BTN_TEXT = (210, 215, 230)
-C_BTN_SUBTEXT = (130, 140, 160)  # smaller secondary label
-C_DISABLED = (40, 42, 48)
-C_DISABLED_TEXT = (70, 75, 85)
-C_WARN_BG = (90, 30, 25)         # header tint while something is wrong
-C_WARN_TEXT = (255, 200, 90)
+C_BTN_DEFAULT = (36, 40, 66)
+C_BTN_ACTIVE = (168, 112, 52)    # highlighted when relevant state is active
+C_BTN_NOISE = (34, 72, 78)
+C_BTN_STOP = (112, 48, 62)
+C_BTN_VOL = (50, 44, 78)
+C_BTN_PRESSED = (214, 162, 92)   # brief press flash
+C_BTN_TEXT = (236, 230, 216)
+C_BTN_SUBTEXT = (150, 146, 172)  # smaller secondary label
+C_ACCENT = (232, 172, 96)        # progress bar / time
+C_TRACK = (44, 46, 70)           # progress bar background
+C_DISABLED = (30, 32, 44)
+C_DISABLED_TEXT = (70, 72, 90)
+C_WARN_BG = (92, 36, 34)         # header tint while something is wrong
+C_WARN_TEXT = (255, 204, 110)
+
+BTN_GAP = 4          # inset around each button (touch areas are unchanged)
+BTN_RADIUS = 10
+MARQUEE_PX_PER_SEC = 30
+MARQUEE_GAP = 40
 
 # Seconds each warning stays on screen when there are several
 WARN_CYCLE_SEC = 3
@@ -163,6 +171,7 @@ class PygameFbDisplay(DisplayBackend):
         self._stop_event = threading.Event()
         self._pressed_btn: tuple[int, int] | None = None  # (row, col) for press flash
         self._sleeping = False
+        self._progress_source = None
 
     # ------------------------------------------------------------------
     # DisplayBackend interface
@@ -177,6 +186,9 @@ class PygameFbDisplay(DisplayBackend):
 
     def set_sleeping(self, sleeping: bool) -> None:
         self._sleeping = sleeping
+
+    def set_progress_source(self, source) -> None:
+        self._progress_source = source
 
     def run(self) -> None:
         # Use offscreen SDL driver — no VT/X11/fbcon needed.
@@ -310,16 +322,7 @@ class PygameFbDisplay(DisplayBackend):
             cx = state_surf.get_width() + 20 + (max_w - warn_surf.get_width()) // 2
             screen.blit(warn_surf, (cx, (HEADER_H - warn_surf.get_height()) // 2))
         elif state.story_name:
-            name = Path(state.story_name).stem.replace("_", " ").replace("-", " ").title()
-            max_name_w = self._width - state_surf.get_width() - vol_surf.get_width() - 30
-            name_surf = font_small.render(name, True, C_BTN_SUBTEXT)
-            if name_surf.get_width() > max_name_w:
-                # Truncate by character
-                while name_surf.get_width() > max_name_w and len(name) > 3:
-                    name = name[:-1]
-                    name_surf = font_small.render(name + "…", True, C_BTN_SUBTEXT)
-            cx = (self._width - name_surf.get_width()) // 2
-            screen.blit(name_surf, (cx, (HEADER_H - name_surf.get_height()) // 2))
+            self._draw_story_info(screen, state, font_small, state_surf.get_width(), vol_surf.get_width())
 
         # ---- Buttons ----
         btn_w = self._width // COLS
@@ -339,8 +342,11 @@ class PygameFbDisplay(DisplayBackend):
             else:
                 bg = btn.color
 
-            pygame.draw.rect(screen, bg, (x, y, w, h))
-            pygame.draw.rect(screen, C_BORDER, (x, y, w, h), 1)
+            pygame.draw.rect(
+                screen, bg,
+                (x + BTN_GAP, y + BTN_GAP, w - 2 * BTN_GAP, h - 2 * BTN_GAP),
+                border_radius=BTN_RADIUS,
+            )
 
             # Dynamic label for play/pause button
             if btn.label == "Play/Pause":
@@ -352,3 +358,56 @@ class PygameFbDisplay(DisplayBackend):
             tx = x + (w - text_surf.get_width()) // 2
             ty = y + (h - text_surf.get_height()) // 2
             screen.blit(text_surf, (tx, ty))
+
+    def _draw_story_info(self, screen, state: DisplayState, font, left_w: int, right_w: int) -> None:
+        """Centre of the header: story title (scrolls if too long), time, progress bar."""
+        import pygame
+
+        name = Path(state.story_name).stem.replace("_", " ").replace("-", " ").title()
+        x0 = left_w + 20
+        max_w = self._width - left_w - right_w - 40
+
+        times = None
+        if self._progress_source and state.session_state in ("playing_story", "crossfading"):
+            try:
+                times = self._progress_source()
+            except Exception:
+                times = None
+
+        name_surf = font.render(name, True, C_HEADER_TEXT)
+        name_h = name_surf.get_height()
+        if times:
+            time_surf = font.render(f"{_fmt(times[0])} / {_fmt(times[1])}", True, C_ACCENT)
+            block_h = name_h + 2 + time_surf.get_height()
+        else:
+            time_surf = None
+            block_h = name_h
+        y = (HEADER_H - block_h) // 2
+
+        if name_surf.get_width() <= max_w:
+            screen.blit(name_surf, (x0 + (max_w - name_surf.get_width()) // 2, y))
+        else:
+            # Continuous marquee: two copies, clipped to the centre slot.
+            span = name_surf.get_width() + MARQUEE_GAP
+            offset = int(time.monotonic() * MARQUEE_PX_PER_SEC) % span
+            prev_clip = screen.get_clip()
+            screen.set_clip(pygame.Rect(x0, y, max_w, name_h))
+            screen.blit(name_surf, (x0 - offset, y))
+            screen.blit(name_surf, (x0 - offset + span, y))
+            screen.set_clip(prev_clip)
+
+        if time_surf:
+            screen.blit(time_surf, (x0 + (max_w - time_surf.get_width()) // 2, y + name_h + 2))
+
+        if times and times[1] > 0:
+            # Thin progress bar along the bottom edge of the header.
+            frac = max(0.0, min(1.0, times[0] / times[1]))
+            pygame.draw.rect(screen, C_TRACK, (0, HEADER_H - 3, self._width, 3))
+            pygame.draw.rect(screen, C_ACCENT, (0, HEADER_H - 3, int(self._width * frac), 3))
+
+
+def _fmt(seconds: float) -> str:
+    s = int(seconds)
+    h, rem = divmod(s, 3600)
+    m, s = divmod(rem, 60)
+    return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"

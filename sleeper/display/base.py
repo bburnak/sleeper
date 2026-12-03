@@ -35,6 +35,9 @@ class DisplayBackend(ABC):
         if self._callback:
             self._callback(action)
 
+    def set_progress_source(self, source: Callable[[], tuple[float, float] | None]) -> None:
+        """Give the display a way to poll (elapsed, total) story seconds. No-op by default."""
+
     def set_sleeping(self, sleeping: bool) -> None:
         """Turn the screen dark (True) or back on (False). No-op by default."""
 

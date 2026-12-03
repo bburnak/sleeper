@@ -148,6 +148,16 @@ class StoryPlayer:
                     return pct / 100.0
             return 0.0
 
+    def times(self) -> tuple[float, float] | None:
+        """Return (elapsed, total) seconds of the current story, or None."""
+        with self._lock:
+            if self._player:
+                pos = self._player.time_pos
+                dur = self._player.duration
+                if pos is not None and dur:
+                    return float(pos), float(dur)
+            return None
+
     @property
     def is_playing(self) -> bool:
         with self._lock:
