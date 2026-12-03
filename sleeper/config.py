@@ -36,8 +36,6 @@ class Config:
     # cache_size 0 disables it (stream straight from stories_dir).
     cache_dir: str = "~/.sleeper/cache"
     cache_size: int = 100
-    # Daily time (HH:MM) at which every cached story is swapped for a fresh pick
-    cache_refresh_time: str = "14:00"
     long_press_seconds: float = 1.5
     gpio_pins: GpioPins = field(default_factory=GpioPins)
 
@@ -95,7 +93,7 @@ class Config:
         if not 0.0 < self.listened_threshold <= 1.0:
             raise ValueError(f"listened_threshold must be in (0, 1], got {self.listened_threshold}")
 
-        for name in ("stop_time", "cache_refresh_time"):
+        for name in ("stop_time",):
             val = getattr(self, name)
             parts = val.split(":")
             if len(parts) != 2:
@@ -149,7 +147,7 @@ def load_config(path: str | Path = "config.yaml") -> Config:
     gpio = GpioPins(**gpio_raw) if isinstance(gpio_raw, dict) else GpioPins()
 
     # Keys removed in past versions; ignore if an old config still has them.
-    for obsolete in ("gamepad_mapping", "crossfade_overlap_seconds"):
+    for obsolete in ("gamepad_mapping", "crossfade_overlap_seconds", "cache_refresh_time"):
         raw.pop(obsolete, None)
     km = raw.pop("keyboard_mapping", None)
 

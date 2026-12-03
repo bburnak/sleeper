@@ -43,7 +43,6 @@ class SessionManager:
             self.cache = StoryCache(
                 config.cache_path,
                 config.cache_size,
-                config.cache_refresh_time,
                 self.selector,
                 self.history,
             )
@@ -169,7 +168,6 @@ class SessionManager:
             story = self.cache.pick(exclude=exclude)
             if story is not None:
                 path = str(self.cache.path(story))
-                self.cache.set_in_use(story)
             else:
                 log.warning("Story cache is empty, streaming from NAS")
         if story is None:

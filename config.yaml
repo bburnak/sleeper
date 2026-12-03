@@ -47,11 +47,9 @@ history_file: ~/.sleeper/history.json
 
 # Local story cache on the SD card: playback uses these copies so "next" never
 # waits on the NAS. Played/skipped stories are deleted and replaced from the
-# NAS in the background; at cache_refresh_time every day the whole cache is
-# swapped for fresh picks. cache_size: 0 streams straight from the NAS.
+# NAS in the background. cache_size: 0 streams straight from the NAS.
 cache_dir: ~/.sleeper/cache
 cache_size: 100
-cache_refresh_time: "14:00"
 
 # How long a button must be held for a "long press" (seconds)
 long_press_seconds: 1.5
