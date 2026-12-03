@@ -17,8 +17,7 @@ stop_time: "07:00"
 # Minutes before stop_time to begin fading noise out
 fade_out_minutes: 5
 
-# Seconds for story → noise crossfade. Noise builds up (mixed into the story)
-# over the last this-many seconds of each story, then continues on its own.
+# Seconds for story → noise crossfade
 crossfade_seconds: 10
 
 # Fraction of story that must play to count as "listened" (0.0-1.0)

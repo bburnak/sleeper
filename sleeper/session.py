@@ -62,9 +62,6 @@ class SessionManager:
             self._on_story_listened, threshold=config.listened_threshold
         )
         self.player.set_on_end(self._on_story_ended)
-        self.player.set_overlap_callback(
-            self._on_story_overlap, seconds=config.crossfade_seconds
-        )
 
     # ── Public actions (called from input layer) ──
 
@@ -280,30 +277,9 @@ class SessionManager:
         log.info("Story '%s' reached listened threshold, recording", filename)
         self.history.record_listen(filename)
 
-    def _on_story_overlap(self) -> None:
-        """Story has crossfade_seconds left: build noise up inside mpv."""
-        with self._lock:
-            if self.state != State.PLAYING_STORY:
-                return
-            self.state = State.CROSSFADING
-        # Off mpv's observer thread: issuing mpv commands from it can deadlock.
-        threading.Thread(
-            target=self.player.start_noise_overlay,
-            args=(self.config.noise_type, self.config.crossfade_seconds),
-            daemon=True,
-            name="noise-overlay",
-        ).start()
-        self._notify_display()
-
     def _on_story_ended(self) -> None:
         """Called by mpv when a story finishes naturally."""
         with self._lock:
-            if self.state == State.CROSSFADING:
-                # Noise already built up inside mpv; hand over to the generator
-                # at full volume now that mpv has released the device.
-                log.info("Story ended after noise build-up; continuing noise")
-                threading.Thread(target=self._transition_to_noise, daemon=True).start()
-                return
             if self.state != State.PLAYING_STORY:
                 return
             self.state = State.CROSSFADING
