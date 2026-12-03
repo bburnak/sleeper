@@ -4,18 +4,17 @@
 # EINTR write errors and failed xrun_recovery as soon as a client opens
 # the slave PCM. Multiple variants (different period/buffer sizes, ipc
 # keys) all fail identically. Falling back to direct hw means the device
-# is exclusive — only one client at a time. The session manager avoids
-# concurrent open by leaving crossfade_overlap_seconds=0 so noise doesn't
-# start until the story player has closed the PCM.
+# is exclusive — only one client at a time. Sleeper never opens it
+# twice: noise only starts after the story player has closed the PCM.
 #
 # Use card name (not index) so this works regardless of card ordering.
 
-pcm.echo {
+pcm.jack {
     type plug
     slave.pcm "hw:Headphones,0"
 }
 
-ctl.echo {
+ctl.jack {
     type hw
     card "Headphones"
 }

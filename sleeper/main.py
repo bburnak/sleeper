@@ -13,16 +13,11 @@ from sleeper.session import SessionManager
 
 log = logging.getLogger("sleeper")
 
+HEALTH_CHECK_INTERVAL_SEC = 60
+
 
 def _create_input_backend(config) -> InputBackend:
-    if config.input_backend == "gamepad":
-        from sleeper.input.gamepad import GamepadInput
-        return GamepadInput(
-            device_path=config.input_device,
-            button_mapping=config.gamepad_mapping,
-            long_press_seconds=config.long_press_seconds,
-        )
-    elif config.input_backend == "gpio":
+    if config.input_backend == "gpio":
         from sleeper.input.gpio import GpioInput
         pin_map = {
             "start_story": config.gpio_pins.start_story,
@@ -124,6 +119,18 @@ def main() -> None:
     display_thread = threading.Thread(target=display.run, daemon=True, name="display")
     input_thread.start()
     display_thread.start()
+
+    # Check NAS / audio / input now and keep re-checking, so a NAS that
+    # comes up late (or drops out) is reflected on screen.
+    def _health_loop() -> None:
+        while not shutdown_event.is_set():
+            try:
+                session.refresh_health()
+            except Exception:
+                log.exception("Health check loop error")
+            shutdown_event.wait(HEALTH_CHECK_INTERVAL_SEC)
+
+    threading.Thread(target=_health_loop, daemon=True, name="health").start()
 
     log.info("Sleeper is ready. Waiting for input...")
 

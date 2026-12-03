@@ -11,8 +11,6 @@ import sounddevice as sd
 
 log = logging.getLogger(__name__)
 
-# 48000 Hz matches BlueALSA's A2DP codec rate, avoiding pitch-shift when
-# aplay writes directly to a `bluealsa:...` device (no `plug` wrapper).
 SAMPLE_RATE = 48000
 BLOCK_SIZE = 4096
 
@@ -65,7 +63,7 @@ class NoiseGenerator:
 
     def __init__(self, device: str | None = None) -> None:
         self._device_name = device or "default"
-        # Use aplay subprocess for devices PortAudio can't see (e.g. bluealsa)
+        # Use aplay subprocess for named ALSA PCMs PortAudio can't see (e.g. 'jack')
         self._use_aplay = self._device_name not in ("default", None)
         self._device = None if self._device_name == "default" else self._device_name
         self._stream: sd.OutputStream | None = None

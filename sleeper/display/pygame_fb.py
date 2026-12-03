@@ -4,6 +4,7 @@ import logging
 import mmap
 import os
 import threading
+import time
 from pathlib import Path
 
 from sleeper.display.base import DisplayBackend, DisplayState
@@ -36,6 +37,11 @@ C_BTN_TEXT = (210, 215, 230)
 C_BTN_SUBTEXT = (130, 140, 160)  # smaller secondary label
 C_DISABLED = (40, 42, 48)
 C_DISABLED_TEXT = (70, 75, 85)
+C_WARN_BG = (90, 30, 25)         # header tint while something is wrong
+C_WARN_TEXT = (255, 200, 90)
+
+# Seconds each warning stays on screen when there are several
+WARN_CYCLE_SEC = 3
 
 # State name → short label shown in header
 _STATE_LABELS = {
@@ -263,7 +269,8 @@ class PygameFbDisplay(DisplayBackend):
         screen.fill(C_BG)
 
         # ---- Header ----
-        pygame.draw.rect(screen, C_HEADER_BG, (0, 0, self._width, HEADER_H))
+        header_bg = C_WARN_BG if state.warnings else C_HEADER_BG
+        pygame.draw.rect(screen, header_bg, (0, 0, self._width, HEADER_H))
         pygame.draw.line(screen, C_BORDER, (0, HEADER_H - 1), (self._width, HEADER_H - 1), 1)
 
         state_label = _STATE_LABELS.get(state.session_state, state.session_state)
@@ -274,7 +281,20 @@ class PygameFbDisplay(DisplayBackend):
         vol_surf = font_medium.render(vol_text, True, C_HEADER_TEXT)
         screen.blit(vol_surf, (self._width - vol_surf.get_width() - 10, (HEADER_H - vol_surf.get_height()) // 2))
 
-        if state.story_name:
+        if state.warnings:
+            # Warnings take the centre slot (more important than the title).
+            idx = int(time.monotonic() // WARN_CYCLE_SEC) % len(state.warnings)
+            text = "! " + state.warnings[idx]
+            if len(state.warnings) > 1:
+                text += f" ({idx + 1}/{len(state.warnings)})"
+            max_w = self._width - state_surf.get_width() - vol_surf.get_width() - 30
+            warn_surf = font_small.render(text, True, C_WARN_TEXT)
+            while warn_surf.get_width() > max_w and len(text) > 3:
+                text = text[:-1]
+                warn_surf = font_small.render(text + "…", True, C_WARN_TEXT)
+            cx = state_surf.get_width() + 20 + (max_w - warn_surf.get_width()) // 2
+            screen.blit(warn_surf, (cx, (HEADER_H - warn_surf.get_height()) // 2))
+        elif state.story_name:
             name = Path(state.story_name).stem.replace("_", " ").replace("-", " ").title()
             max_name_w = self._width - state_surf.get_width() - vol_surf.get_width() - 30
             name_surf = font_small.render(name, True, C_BTN_SUBTEXT)

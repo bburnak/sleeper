@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Callable
 
 
@@ -13,6 +13,8 @@ class DisplayState:
     story_name: str | None = None
     volume: int = 60
     is_paused: bool = False
+    # Problems found by sleeper.health (NAS, audio, ...); shown on screen.
+    warnings: list[str] = field(default_factory=list)
 
 
 class DisplayBackend(ABC):

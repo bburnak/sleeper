@@ -8,7 +8,8 @@ A headless sleep-aid daemon for Raspberry Pi. Plays a randomly-selected bedtime 
 - **Noise generation** — real-time white, brown, or pink noise (no audio files needed)
 - **Crossfade** — smooth transition from story to noise
 - **Scheduled stop** — noise fades out gradually before your configured wake time
-- **Multiple input backends** — PS3 gamepad, GPIO buttons, or keyboard
+- **Touchscreen UI** — 3.5" SPI LCD with on-screen buttons (GPIO buttons or a keyboard also work)
+- **Startup checks** — warns on screen if the NAS, audio device or touchscreen is missing
 - **Hotkeys** — start, skip, pause, volume, stop — all configurable
 - **Systemd service** — auto-starts on boot, restarts on failure
 
@@ -20,7 +21,7 @@ A headless sleep-aid daemon for Raspberry Pi. Plays a randomly-selected bedtime 
 
 ```bash
 sudo apt update
-sudo apt install libmpv2 portaudio19-dev libasound2-dev python3-pip
+sudo apt install libmpv2 portaudio19-dev libasound2-dev python3-pip cifs-utils
 ```
 
 ## Installation
@@ -59,7 +60,8 @@ Edit `config.yaml` (see the file for all options with comments). Key settings:
 | `stop_time`         | `07:00`       | When to stop noise (24h format)                |
 | `fade_out_minutes`  | `5`           | Minutes before stop_time to begin fading out   |
 | `crossfade_seconds` | `10`          | Duration of story → noise crossfade            |
-| `input_backend`     | `gamepad`     | Input method: `gamepad`, `gpio`, or `keyboard` |
+| `input_backend`     | `touchscreen` | Input method: `touchscreen`, `gpio`, or `keyboard` |
+| `audio_output`      | `jack`        | ALSA PCM (see `scripts/asound.conf.jack`)      |
 
 ## Usage
 
@@ -73,23 +75,25 @@ python3 -m sleeper -c config.yaml -v
 
 ### Controls
 
-| Action          | Gamepad (PS3)     | GPIO        | Keyboard (dev)  |
-|-----------------|-------------------|-------------|-----------------|
-| Start story     | Start button      | Button 1    | Enter           |
-| Skip to next    | △ (short press)   | Btn 2 short | N (short press) |
-| Skip to noise   | △ (long press)    | Btn 2 long  | N (long press)  |
-| Volume up       | D-pad up          | Button 3    | (configure)     |
-| Volume down     | D-pad down        | Button 4    | (configure)     |
-| Pause / resume  | ✕ button          | Button 5    | Space           |
-| Stop session    | Select (hold 1.5s)| Button 6    | Q (hold 1.5s)   |
+The touchscreen shows six buttons: **Start/Pause**, **Vol +**, **Next**,
+**Noise**, **Vol −** and **Stop**.
 
-All button mappings are configurable in `config.yaml`.
+For debugging, set `input_backend: keyboard`: Enter = start, N = next
+(hold = noise), Space = pause, Q (hold 1.5s) = stop. GPIO buttons are also
+supported (see *GPIO Wiring*). Mappings are configurable in `config.yaml`.
+
+### Startup checks
+
+At boot and then every 60 seconds, Sleeper checks the stories folder (and
+whether its NAS share is mounted), the ALSA audio device, the touchscreen and
+the play-history folder. Problems are logged and shown in the LCD header,
+which turns red (several warnings take turns).
 
 ## Systemd Service
 
 ```bash
 # Create dedicated user
-sudo useradd -r -s /usr/sbin/nologin -G audio,input,gpio,bluetooth sleeper
+sudo useradd -r -s /usr/sbin/nologin -G audio,input,gpio sleeper
 sudo mkdir -p /home/sleeper/.sleeper
 sudo chown sleeper:sleeper /home/sleeper/.sleeper
 
@@ -107,7 +111,7 @@ sudo journalctl -u sleeper -f
 Important notes for the Raspberry Pi 3.5mm jack setup:
 
 - Do not add any `DeviceAllow=` lines to `systemd/sleeper.service`. In systemd, any `DeviceAllow=` entry turns on device cgroup filtering for the service. Even if `/dev/snd/*` is not explicitly denied, ALSA card enumeration can still fail during `snd_card_get_index()` / `snd_config_get_card()` and mpv will die with `Playback open error: No such device`.
-- Access to audio and input devices should come from `SupplementaryGroups=audio input gpio bluetooth`, not from `DeviceAllow=`.
+- Access to audio and input devices should come from `SupplementaryGroups=audio input gpio`, not from `DeviceAllow=`.
 - Keep `Environment=SDL_AUDIODRIVER=dummy` in the service. Without it, pygame/SDL may grab ALSA on import and steal the exclusive bcm2835 headphones PCM before mpv opens it.
 - For the headphone jack ALSA config, use `scripts/asound.conf.jack` (or the equivalent `/etc/asound.conf` content). It uses a direct `plug -> hw:Headphones,0` path because `dmix` is broken on this Pi/kernel.
 
@@ -138,24 +142,10 @@ sudo systemctl start sleeper.service
 sudo rm -rf /opt/sleeper.bak
 ```
 
-## Pairing an Amazon Echo for Audio Output
+## Audio Output (3.5mm jack)
 
-To stream Sleeper's audio to an Echo Dot over Bluetooth A2DP, see
-[docs/pairing-echo-bluetooth.md](docs/pairing-echo-bluetooth.md). The
-[scripts/pair-echo.sh](scripts/pair-echo.sh) helper handles pairing and
-installs an auto-reconnect watchdog in one step.
-
-## PS3 Controller Pairing
-
-The PS3 (Sixaxis/DualShock 3) controller uses a non-standard Bluetooth protocol. Install `sixad`:
-
-```bash
-sudo apt install sixad
-sudo sixad --start
-
-# Press the PS button on the controller while connected via USB to pair
-# After pairing, disconnect USB and press PS button to connect wirelessly
-```
+Install the ALSA config once: `sudo cp scripts/asound.conf.jack /etc/asound.conf`.
+It defines the `jack` PCM used by `audio_output: jack`.
 
 ## GPIO Wiring
 
@@ -194,12 +184,13 @@ sleeper/
 │   ├── session.py           # State machine orchestrator
 │   ├── selector.py          # Story selection logic
 │   ├── history.py           # Play history (JSON)
+│   ├── health.py            # Startup checks (NAS, audio, input)
 │   ├── audio/
 │   │   ├── player.py        # MP3 playback (mpv)
 │   │   └── noise.py         # Noise generation (numpy + sounddevice)
 │   └── input/
 │       ├── base.py          # Action enum & backend interface
-│       ├── gamepad.py       # evdev gamepad input
+│       ├── touchscreen.py   # SPI LCD touch input
 │       ├── gpio.py          # gpiozero GPIO input
 │       └── keyboard.py      # evdev keyboard input (dev/testing)
 └── systemd/

@@ -11,6 +11,7 @@ from sleeper.audio.noise import NoiseGenerator
 from sleeper.audio.player import StoryPlayer
 from sleeper.config import Config
 from sleeper.display.base import DisplayBackend, DisplayState
+from sleeper.health import run_checks
 from sleeper.history import PlayHistory
 from sleeper.input.base import Action
 from sleeper.selector import StorySelector
@@ -49,6 +50,8 @@ class SessionManager:
         self._display: DisplayBackend | None = None
         self._current_volume: int = config.story_volume
         self._is_paused: bool = False
+        self._warnings: list[str] = []
+        self._health_checked = False
 
         # Align the hardware mixer with the configured startup volume so the
         # on-screen percentage matches real analog output level from launch.
@@ -59,9 +62,6 @@ class SessionManager:
             self._on_story_listened, threshold=config.listened_threshold
         )
         self.player.set_on_end(self._on_story_ended)
-        self.player.set_overlap_callback(
-            self._on_story_overlap, seconds=config.crossfade_overlap_seconds
-        )
 
     # ── Public actions (called from input layer) ──
 
@@ -101,9 +101,29 @@ class SessionManager:
                 story_name=self._current_story,
                 volume=self._current_volume,
                 is_paused=self._is_paused,
+                warnings=list(self._warnings),
             )
         self._display.update(ds)
         log.info("Display update: state=%s volume=%d paused=%s", ds.session_state, ds.volume, ds.is_paused)
+
+    # ── Health checks ──
+
+    def refresh_health(self) -> list[str]:
+        """Re-check NAS/audio/input; log changes and push warnings to the display."""
+        story_count = len(self.selector.list_stories())
+        warnings = run_checks(self.config, story_count)
+        with self._lock:
+            changed = warnings != self._warnings or not self._health_checked
+            self._warnings = warnings
+            self._health_checked = True
+        if changed:
+            if warnings:
+                for w in warnings:
+                    log.warning("Health check: %s", w)
+            else:
+                log.info("Health check: all OK (%d stories)", story_count)
+            self._notify_display()
+        return warnings
 
     # ── Session lifecycle ──
 
@@ -123,6 +143,7 @@ class SessionManager:
         story = self.selector.pick(exclude=exclude)
         if story is None:
             log.warning("No stories available, going directly to noise")
+            self.refresh_health()
             self._transition_to_noise()
             return
 
@@ -250,39 +271,9 @@ class SessionManager:
         log.info("Story '%s' reached listened threshold, recording", filename)
         self.history.record_listen(filename)
 
-    def _on_story_overlap(self) -> None:
-        """Called when story has `crossfade_overlap_seconds` remaining.
-
-        Pre-warm the noise stream so it's already playing through the same
-        audio device (and BT A2DP link) by the time the story ends. Story
-        keeps playing to its natural end; on EOF we just transition state.
-        """
-        overlap = self.config.crossfade_overlap_seconds
-        with self._lock:
-            if self.state != State.PLAYING_STORY:
-                return
-            self.state = State.CROSSFADING
-
-        # Run noise startup off the mpv property-observer thread so we don't
-        # block mpv's event loop with subprocess spawn / FFT generation.
-        def _start() -> None:
-            log.info("Pre-warming noise %.1fs before story end (overlap crossfade)", overlap)
-            self.noise.start(self.config.noise_type, volume=0)
-            self.noise.fade_to(self._current_volume, overlap)
-            self._notify_display()
-
-        threading.Thread(target=_start, daemon=True, name="overlap-prewarm").start()
-
     def _on_story_ended(self) -> None:
         """Called by mpv when a story finishes naturally."""
         with self._lock:
-            if self.state == State.CROSSFADING:
-                # Overlap pre-warm already started noise; just settle into
-                # PLAYING_NOISE without reopening the PCM (link stays warm).
-                self.state = State.PLAYING_NOISE
-                log.info("Story ended; noise already playing (overlap crossfade)")
-                self._notify_display()
-                return
             if self.state != State.PLAYING_STORY:
                 return
             self.state = State.CROSSFADING

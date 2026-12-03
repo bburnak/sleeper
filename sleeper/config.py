@@ -26,33 +26,14 @@ class Config:
     stop_time: str = "07:00"
     fade_out_minutes: int = 5
     crossfade_seconds: int = 10
-    # If > 0, start noise this many seconds *before* the story ends and fade
-    # noise up to volume over the same interval. Story keeps playing to its
-    # natural end so both streams overlap on the audio device — keeps the BT
-    # A2DP link warm across the story-end / noise-start handover.
-    # If 0, fall back to legacy post-EOF crossfade using crossfade_seconds.
-    crossfade_overlap_seconds: int = 5
     listened_threshold: float = 0.10
     volume_step: int = 5
-    input_backend: str = "gamepad"
+    input_backend: str = "touchscreen"
     input_device: str = "auto"
     audio_output: str = "default"
     history_file: str = "~/.sleeper/history.json"
     long_press_seconds: float = 1.5
     gpio_pins: GpioPins = field(default_factory=GpioPins)
-
-    # Gamepad button mapping: evdev key code -> action name
-    gamepad_mapping: dict[int, str] = field(default_factory=lambda: {
-        # Defaults for PS3 controller (sixaxis); override in config.yaml
-        # BTN_START (315) -> start_story
-        315: "start_story",
-        # BTN_NORTH (307, triangle) -> skip (short=next, long=noise)
-        307: "skip",
-        # BTN_SOUTH (304, cross) -> pause_resume
-        304: "pause_resume",
-        # BTN_SELECT (314) -> stop (long press)
-        314: "stop",
-    })
 
     # Keyboard mapping: evdev key code -> action name (for dev/testing)
     keyboard_mapping: dict[int, str] = field(default_factory=lambda: {
@@ -103,11 +84,6 @@ class Config:
             if not 0 <= val <= 100:
                 raise ValueError(f"{name} must be 0-100, got {val}")
 
-        if self.crossfade_overlap_seconds < 0:
-            raise ValueError(
-                f"crossfade_overlap_seconds must be >= 0, got {self.crossfade_overlap_seconds}"
-            )
-
         if not 0.0 < self.listened_threshold <= 1.0:
             raise ValueError(f"listened_threshold must be in (0, 1], got {self.listened_threshold}")
 
@@ -118,7 +94,7 @@ class Config:
         if not (0 <= h <= 23 and 0 <= m <= 59):
             raise ValueError(f"stop_time out of range: '{self.stop_time}'")
 
-        valid_backends = ("gamepad", "gpio", "keyboard", "stdin", "none", "touchscreen")
+        valid_backends = ("gpio", "keyboard", "stdin", "none", "touchscreen")
         if self.input_backend not in valid_backends:
             raise ValueError(f"input_backend must be one of {valid_backends}, got '{self.input_backend}'")
 
@@ -155,14 +131,13 @@ def load_config(path: str | Path = "config.yaml") -> Config:
     gpio_raw = raw.pop("gpio_pins", None)
     gpio = GpioPins(**gpio_raw) if isinstance(gpio_raw, dict) else GpioPins()
 
-    # Convert gamepad_mapping keys from YAML (loaded as int) to int
-    gm = raw.pop("gamepad_mapping", None)
+    # Keys removed in past versions; ignore if an old config still has them.
+    for obsolete in ("gamepad_mapping", "crossfade_overlap_seconds"):
+        raw.pop(obsolete, None)
     km = raw.pop("keyboard_mapping", None)
 
     cfg = Config(gpio_pins=gpio, **raw)
 
-    if isinstance(gm, dict):
-        cfg.gamepad_mapping = {int(k): v for k, v in gm.items()}
     if isinstance(km, dict):
         cfg.keyboard_mapping = {int(k): v for k, v in km.items()}
 

@@ -1,7 +1,9 @@
 [Unit]
 Description=Sleeper — bedtime story and noise machine
-After=sound.target bluetooth.target
-Wants=bluetooth.target
+# Start after the network so the NAS share can mount; a late or missing NAS
+# is reported on screen by the health checks instead of blocking boot.
+After=sound.target network-online.target remote-fs.target
+Wants=network-online.target
 
 [Service]
 Type=simple
@@ -22,7 +24,7 @@ Environment=DISPLAY=
 # Run as a dedicated user with access to audio, input devices, and GPIO
 User=sleeper
 Group=sleeper
-SupplementaryGroups=audio input gpio bluetooth
+SupplementaryGroups=audio input gpio
 
 # Hardening
 NoNewPrivileges=true

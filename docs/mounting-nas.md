@@ -86,13 +86,13 @@ id sleeper_user_name
 Then add to `/etc/fstab` (replace uid/gid with your values):
 
 ```
-//NAS_IP/share_name/stories  /mnt/nas/stories  cifs  credentials=/etc/nas-credentials,uid=1000,gid=1000,ro,nofail,_netdev  0  0
+//NAS_IP/share_name/stories  /mnt/nas/stories  cifs  credentials=/etc/nas-credentials,uid=1000,gid=1000,ro,nofail,_netdev,x-systemd.automount  0  0
 ```
 
 ### NFS
 
 ```
-NAS_IP:/volume1/stories  /mnt/nas/stories  nfs  ro,nofail,_netdev  0  0
+NAS_IP:/volume1/stories  /mnt/nas/stories  nfs  ro,nofail,_netdev,x-systemd.automount  0  0
 ```
 
 Key options explained:
@@ -101,6 +101,7 @@ Key options explained:
 |---|---|
 | `ro` | Read-only — Sleeper only needs to read MP3 files |
 | `_netdev` | Wait for network before mounting |
+| `x-systemd.automount` | Mount on first access (survives a NAS that is not up yet at boot) |
 | `nofail` | Don't block boot if NAS is unreachable |
 | `uid=1000,gid=1000` | Files appear owned by the sleeper user (SMB only; use numeric IDs from `id sleeper`) |
 
