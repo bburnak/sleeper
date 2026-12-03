@@ -32,6 +32,12 @@ class Config:
     input_device: str = "auto"
     audio_output: str = "default"
     history_file: str = "~/.sleeper/history.json"
+    # Local copy of stories on the SD card so playback never waits on the NAS.
+    # cache_size 0 disables it (stream straight from stories_dir).
+    cache_dir: str = "~/.sleeper/cache"
+    cache_size: int = 100
+    # Daily time (HH:MM) at which every cached story is swapped for a fresh pick
+    cache_refresh_time: str = "14:00"
     long_press_seconds: float = 1.5
     gpio_pins: GpioPins = field(default_factory=GpioPins)
 
@@ -89,12 +95,17 @@ class Config:
         if not 0.0 < self.listened_threshold <= 1.0:
             raise ValueError(f"listened_threshold must be in (0, 1], got {self.listened_threshold}")
 
-        parts = self.stop_time.split(":")
-        if len(parts) != 2:
-            raise ValueError(f"stop_time must be HH:MM, got '{self.stop_time}'")
-        h, m = int(parts[0]), int(parts[1])
-        if not (0 <= h <= 23 and 0 <= m <= 59):
-            raise ValueError(f"stop_time out of range: '{self.stop_time}'")
+        for name in ("stop_time", "cache_refresh_time"):
+            val = getattr(self, name)
+            parts = val.split(":")
+            if len(parts) != 2:
+                raise ValueError(f"{name} must be HH:MM, got '{val}'")
+            h, m = int(parts[0]), int(parts[1])
+            if not (0 <= h <= 23 and 0 <= m <= 59):
+                raise ValueError(f"{name} out of range: '{val}'")
+
+        if self.cache_size < 0:
+            raise ValueError(f"cache_size must be >= 0, got {self.cache_size}")
 
         valid_backends = ("gpio", "keyboard", "stdin", "none", "touchscreen")
         if self.input_backend not in valid_backends:
@@ -107,6 +118,10 @@ class Config:
     @property
     def stories_path(self) -> Path:
         return Path(os.path.expanduser(self.stories_dir))
+
+    @property
+    def cache_path(self) -> Path:
+        return Path(os.path.expanduser(self.cache_dir))
 
     @property
     def history_path(self) -> Path:

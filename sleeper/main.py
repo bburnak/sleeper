@@ -138,6 +138,9 @@ def main() -> None:
                 log.exception("Health check loop error")
             shutdown_event.wait(HEALTH_CHECK_INTERVAL_SEC)
 
+    if session.cache:
+        threading.Thread(target=session.cache.run, daemon=True, name="cache").start()
+
     threading.Thread(target=_health_loop, daemon=True, name="health").start()
 
     log.info("Sleeper is ready. Waiting for input...")

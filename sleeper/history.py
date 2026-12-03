@@ -19,7 +19,17 @@ class PlayHistory:
             return {}
         with open(self._path, "r") as f:
             raw = json.load(f)
-        return raw.get("stories", {})
+        # Older versions keyed entries by full path; key by filename only so
+        # counts match no matter where (NAS or local cache) a story played from.
+        merged: dict[str, dict] = {}
+        for key, info in raw.get("stories", {}).items():
+            name = os.path.basename(key)
+            entry = merged.setdefault(name, {"play_count": 0, "last_played": None})
+            entry["play_count"] += info.get("play_count", 0)
+            last = info.get("last_played")
+            if last and (entry["last_played"] is None or last > entry["last_played"]):
+                entry["last_played"] = last
+        return merged
 
     def _save(self) -> None:
         self._path.parent.mkdir(parents=True, exist_ok=True)
@@ -41,6 +51,7 @@ class PlayHistory:
 
     def record_listen(self, filename: str) -> None:
         """Increment play count for a story and update last_played timestamp."""
+        filename = os.path.basename(filename)
         entry = self._data.setdefault(filename, {"play_count": 0, "last_played": None})
         entry["play_count"] = entry.get("play_count", 0) + 1
         entry["last_played"] = datetime.now(timezone.utc).isoformat()

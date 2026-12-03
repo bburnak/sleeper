@@ -16,6 +16,17 @@ log = logging.getLogger(__name__)
 _LIST_CACHE_TTL_SEC = 60.0
 
 
+def pick_least_played(stories: list[str], history: PlayHistory, quiet: bool = False) -> str:
+    """Random choice among the stories with the lowest play count."""
+    counts = history.get_play_counts()
+    min_count = min(counts.get(s, 0) for s in stories)
+    pool = [s for s in stories if counts.get(s, 0) == min_count]
+    choice = random.choice(pool)
+    if not quiet:
+        log.info("Selected story '%s' (play_count=%d, pool_size=%d)", choice, min_count, len(pool))
+    return choice
+
+
 class StorySelector:
     """Select stories from a directory, preferring least-played ones."""
 
@@ -66,13 +77,7 @@ class StorySelector:
                 # Only one story exists; allow replaying it
                 stories = self.list_stories()
 
-        counts = self._history.get_play_counts()
-        min_count = min((counts.get(s, 0) for s in stories), default=0)
-        pool = [s for s in stories if counts.get(s, 0) == min_count]
-
-        choice = random.choice(pool)
-        log.info("Selected story '%s' (play_count=%d, pool_size=%d)", choice, min_count, len(pool))
-        return choice
+        return pick_least_played(stories, self._history)
 
     def story_path(self, filename: str) -> Path:
         return self._dir / filename

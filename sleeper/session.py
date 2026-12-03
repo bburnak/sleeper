@@ -7,6 +7,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 
+from sleeper.cache import StoryCache
 from sleeper.audio.noise import NoiseGenerator
 from sleeper.audio.player import StoryPlayer
 from sleeper.config import Config
@@ -37,6 +38,15 @@ class SessionManager:
 
         self.history = PlayHistory(config.history_path)
         self.selector = StorySelector(config.stories_path, self.history)
+        self.cache: StoryCache | None = None
+        if config.cache_size > 0:
+            self.cache = StoryCache(
+                config.cache_path,
+                config.cache_size,
+                config.cache_refresh_time,
+                self.selector,
+                self.history,
+            )
         self.player = StoryPlayer(audio_device=config.audio_output)
         self.noise = NoiseGenerator(
             device=config.audio_output if config.audio_output != "default" else None,
@@ -145,16 +155,34 @@ class SessionManager:
         self._play_next_story()
         self._schedule_stop_time()
 
+    def _release_story(self) -> None:
+        """Drop the current story from the local cache once it's been played or skipped."""
+        story = self._current_story
+        if story and self.cache:
+            self.cache.release(story)
+
     def _play_next_story(self, exclude: str | None = None) -> None:
-        story = self.selector.pick(exclude=exclude)
+        self._release_story()
+        story = None
+        path = None
+        if self.cache:
+            story = self.cache.pick(exclude=exclude)
+            if story is not None:
+                path = str(self.cache.path(story))
+                self.cache.set_in_use(story)
+            else:
+                log.warning("Story cache is empty, streaming from NAS")
         if story is None:
+            story = self.selector.pick(exclude=exclude)
+            if story is not None:
+                path = str(self.selector.story_path(story))
+        if story is None or path is None:
             log.warning("No stories available, going directly to noise")
             self.refresh_health()
             self._transition_to_noise()
             return
 
         self._current_story = story
-        path = str(self.selector.story_path(story))
         self.player.play(path, volume=self._current_volume)
         self._notify_display()
 
@@ -177,6 +205,7 @@ class SessionManager:
                 return
 
         self.player.stop()
+        self._release_story()
         self._transition_to_noise()
 
     def _pause_resume(self) -> None:
@@ -192,6 +221,7 @@ class SessionManager:
         self._cancel_timers()
         self.player.stop()
         self.noise.stop()
+        self._release_story()
         with self._lock:
             self.state = State.IDLE
             self._current_story = None
@@ -284,6 +314,7 @@ class SessionManager:
                 return
             self.state = State.CROSSFADING
 
+        self._release_story()
         self._do_crossfade()
 
     def _do_crossfade(self) -> None:
@@ -364,6 +395,7 @@ class SessionManager:
         log.info("Stop time reached, ending session")
         self.player.stop()
         self.noise.stop()
+        self._release_story()
         with self._lock:
             self.state = State.IDLE
             self._current_story = None
@@ -381,6 +413,8 @@ class SessionManager:
 
     def shutdown(self) -> None:
         self._cancel_timers()
+        if self.cache:
+            self.cache.stop()
         self.player.shutdown()
         self.noise.shutdown()
         log.info("Session manager shut down")
