@@ -60,7 +60,9 @@ class StoryPlayer:
                 if self._expecting_stop:
                     self._expecting_stop = False
                     return
-                if reason not in (None, "eof"):
+                # python-mpv reports reason as an int (MPV_END_FILE_REASON_EOF
+                # == 0) on current versions; older ones gave a string.
+                if reason not in (None, 0, "eof"):
                     log.warning("mpv end-file reason=%s data=%r", reason, event_data)
                     return
                 if self._on_end:
