@@ -22,6 +22,9 @@ class StoryPlayer:
         self._current_file: str | None = None
         self._listened_threshold: float = 0.10
         self._expecting_stop: bool = False
+        self._overlap_callback: Callable[[], None] | None = None
+        self._overlap_seconds: float = 0.0
+        self._overlap_fired: bool = False
 
     def _ensure_player(self) -> mpv.MPV:
         if self._player is None:
@@ -42,6 +45,12 @@ class StoryPlayer:
                 if value is None:
                     return
                 self._check_listened(value / 100.0)
+
+            @self._player.property_observer("time-remaining")
+            def _remaining_observer(_name: str, value: float | None) -> None:
+                if value is None:
+                    return
+                self._check_overlap(value)
 
             @self._player.event_callback("end-file")
             def _end_handler(event: mpv.MpvEvent) -> None:
@@ -83,6 +92,40 @@ class StoryPlayer:
         self._listened_callback = callback
         self._listened_threshold = threshold
 
+    def set_overlap_callback(self, callback: Callable[[], None], seconds: float) -> None:
+        """Invoke callback once per story when remaining time <= seconds."""
+        self._overlap_callback = callback if seconds > 0 else None
+        self._overlap_seconds = max(0.0, seconds)
+
+    def _check_overlap(self, remaining: float) -> None:
+        if (
+            not self._overlap_fired
+            and self._overlap_callback is not None
+            and 0 <= remaining <= self._overlap_seconds
+        ):
+            self._overlap_fired = True
+            try:
+                self._overlap_callback()
+            except Exception:
+                log.exception("overlap callback raised")
+
+    def start_noise_overlay(self, color: str, ramp_sec: float, amplitude: float = 0.3) -> None:
+        """Mix generated noise into the story output, ramping up over ramp_sec.
+
+        The 3.5mm jack is exclusive (no dmix), so the separate noise generator
+        can't play until mpv releases the device. Mixing inside mpv lets the
+        noise build up while the story is still finishing.
+        """
+        graph = (
+            f"anoisesrc=c={color}:a={amplitude},"
+            f"volume=eval=frame:volume='min(1,t/{max(ramp_sec, 0.1)})'[n];"
+            "[n]amix=inputs=2:duration=shortest:normalize=0"
+        )
+        with self._lock:
+            if self._player:
+                self._player.command("af", "add", f"lavfi=[{graph}]")
+                log.info("Mixing %s noise into story, ramp %.1fs", color, ramp_sec)
+
     def _check_listened(self, fraction: float) -> None:
         if (
             not self._listened_recorded
@@ -97,7 +140,9 @@ class StoryPlayer:
         with self._lock:
             player = self._ensure_player()
             self._listened_recorded = False
+            self._overlap_fired = False
             self._current_file = path
+            player.af = ""  # drop any noise overlay from the previous story
             # Replacing current file via play() will fire end-file for the
             # outgoing track; suppress it so we don't trigger crossfade-to-noise.
             if player.percent_pos is not None:

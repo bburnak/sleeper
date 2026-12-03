@@ -59,7 +59,7 @@ Edit `config.yaml` (see the file for all options with comments). Key settings:
 | `noise_volume`      | `30`          | Noise playback volume (0-100)                  |
 | `stop_time`         | `07:00`       | When to stop noise (24h format)                |
 | `fade_out_minutes`  | `5`           | Minutes before stop_time to begin fading out   |
-| `crossfade_seconds` | `10`          | Duration of story → noise crossfade            |
+| `crossfade_seconds` | `10`          | Noise builds up over the last N seconds of a story |
 | `input_backend`     | `touchscreen` | Input method: `touchscreen`, `gpio`, or `keyboard` |
 | `audio_output`      | `jack`        | ALSA PCM (see `scripts/asound.conf.jack`)      |
 
