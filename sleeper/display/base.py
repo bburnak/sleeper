@@ -35,6 +35,9 @@ class DisplayBackend(ABC):
         if self._callback:
             self._callback(action)
 
+    def set_sleeping(self, sleeping: bool) -> None:
+        """Turn the screen dark (True) or back on (False). No-op by default."""
+
     @abstractmethod
     def update(self, state: DisplayState) -> None:
         """Receive a new state snapshot (called from any thread)."""

@@ -69,5 +69,10 @@ display_backend: pygame
 display_fb_device: /dev/fb1
 display_touch_device: /dev/input/event0
 
+# Minutes without input before the screen goes dark (0 = always on).
+# The backlight can't be switched off on this panel, so "dark" = black screen.
+# Any tap wakes it; that tap does nothing else.
+screen_timeout_minutes: 10
+
 # Touchscreen orientation for rotated TFT
 touch_invert_x: true

@@ -101,12 +101,19 @@ def main() -> None:
     display.set_action_callback(session.handle_action)
     session.set_display(display)
 
+    from sleeper.screensaver import ScreenSaver
+    screensaver = ScreenSaver(
+        display, config.screen_timeout_minutes, keep_awake=lambda: session.has_warnings,
+    )
+    backend.set_input_hook(screensaver.on_input)
+
     # Graceful shutdown on SIGTERM / SIGINT
     shutdown_event = threading.Event()
 
     def _shutdown(signum, frame):
         log.info("Received signal %d, shutting down...", signum)
         backend.stop()
+        screensaver.stop()
         session.shutdown()
         display.stop()
         shutdown_event.set()
@@ -119,6 +126,7 @@ def main() -> None:
     display_thread = threading.Thread(target=display.run, daemon=True, name="display")
     input_thread.start()
     display_thread.start()
+    threading.Thread(target=screensaver.run, daemon=True, name="screensaver").start()
 
     # Check NAS / audio / input now and keep re-checking, so a NAS that
     # comes up late (or drops out) is reflected on screen.

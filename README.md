@@ -82,6 +82,12 @@ For debugging, set `input_backend: keyboard`: Enter = start, N = next
 (hold = noise), Space = pause, Q (hold 1.5s) = stop. GPIO buttons are also
 supported (see *GPIO Wiring*). Mappings are configurable in `config.yaml`.
 
+### Screen timeout
+
+After `screen_timeout_minutes` (default 10) without input the screen goes
+black. Any tap wakes it, and that waking tap doesn't press a button. The screen
+stays on while there is a warning to show.
+
 ### Startup checks
 
 At boot and then every 60 seconds, Sleeper checks the stories folder (and

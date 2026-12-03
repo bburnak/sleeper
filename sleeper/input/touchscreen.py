@@ -145,7 +145,11 @@ class TouchscreenInput(InputBackend):
                             if raw_x is not None and raw_y is not None:
                                 sx, sy = self._to_screen(raw_x, raw_y)
                                 action = self._coords_to_action(sx, sy)
-                                if action is not None:
+                                if action is None:
+                                    # Header tap: no button, but it still
+                                    # counts as activity (wakes the screen).
+                                    self.notify_input()
+                                else:
                                     now = time.monotonic()
                                     if (
                                         action == self._last_action

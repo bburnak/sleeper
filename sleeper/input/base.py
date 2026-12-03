@@ -24,11 +24,23 @@ class InputBackend(ABC):
 
     def __init__(self) -> None:
         self._callback: Callable[[Action], None] | None = None
+        self._input_hook: Callable[[], bool] | None = None
+
+    def set_input_hook(self, hook: Callable[[], bool]) -> None:
+        """Called on every user input; if it returns True the input is swallowed
+        (used by the screensaver: the tap that wakes the screen does nothing else)."""
+        self._input_hook = hook
+
+    def notify_input(self) -> bool:
+        """Report raw user input. Returns True if the input should be swallowed."""
+        return bool(self._input_hook and self._input_hook())
 
     def set_callback(self, callback: Callable[[Action], None]) -> None:
         self._callback = callback
 
     def emit(self, action: Action) -> None:
+        if self.notify_input():
+            return
         if self._callback:
             self._callback(action)
 

@@ -56,6 +56,8 @@ class Config:
     # LCD resolution
     display_width: int = 480
     display_height: int = 320
+    # Minutes without input before the screen goes dark (0 = never)
+    screen_timeout_minutes: float = 10
 
     # Touchscreen input calibration (used by input_backend: touchscreen)
     touch_raw_x_min: int = 150

@@ -162,6 +162,7 @@ class PygameFbDisplay(DisplayBackend):
         self._state_lock = threading.Lock()
         self._stop_event = threading.Event()
         self._pressed_btn: tuple[int, int] | None = None  # (row, col) for press flash
+        self._sleeping = False
 
     # ------------------------------------------------------------------
     # DisplayBackend interface
@@ -173,6 +174,9 @@ class PygameFbDisplay(DisplayBackend):
 
     def stop(self) -> None:
         self._stop_event.set()
+
+    def set_sleeping(self, sleeping: bool) -> None:
+        self._sleeping = sleeping
 
     def run(self) -> None:
         # Use offscreen SDL driver — no VT/X11/fbcon needed.
@@ -224,11 +228,22 @@ class PygameFbDisplay(DisplayBackend):
 
         log.info("Pygame display running (%dx%d) -> %s", self._width, self._height, self._fb_device)
 
+        blacked_out = False
         try:
             while not self._stop_event.is_set():
                 with self._state_lock:
                     state = self._state
 
+                if self._sleeping:
+                    # Backlight can't be switched off on this panel; black is
+                    # the darkest we can get. Draw it once, then idle cheaply.
+                    if not blacked_out:
+                        screen.fill((0, 0, 0))
+                        self._blit_to_fb(screen, fb_mm)
+                        blacked_out = True
+                    self._stop_event.wait(0.2)
+                    continue
+                blacked_out = False
                 self._draw(screen, state, font_large, font_medium, font_small)
                 self._blit_to_fb(screen, fb_mm)
                 clock.tick(self._fps)

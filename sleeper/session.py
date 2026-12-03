@@ -108,6 +108,11 @@ class SessionManager:
 
     # ── Health checks ──
 
+    @property
+    def has_warnings(self) -> bool:
+        with self._lock:
+            return bool(self._warnings)
+
     def refresh_health(self) -> list[str]:
         """Re-check NAS/audio/input; log changes and push warnings to the display."""
         story_count = len(self.selector.list_stories())
