@@ -12,7 +12,7 @@ noise_volume: 30
 story_volume: 60
 
 # Time to stop noise (24h format HH:MM)
-stop_time: "07:00"
+stop_time: "06:00"
 
 # Minutes before stop_time to begin fading noise out
 fade_out_minutes: 5
